@@ -1,0 +1,31 @@
+{
+	"name": "tklocek-fr_08",
+	"version": "1.0.0",
+	"description": "practical task to lear react",
+	"main": "index.js",
+	"scripts": {
+		"dev:fe": "npm run dev --prefix note-manager",
+		"dev:be": "npm start --prefix backend/backend",
+		"dev": "concurrently \"npm run dev:fe\" \"npm run dev:be\"",
+		"build:fe": "npm run build --prefix note-manager",
+		"build:be": "echo 'No build step for backend'",
+		"build": "npm run build:fe && npm run build:be",
+		"start:fe": "npm run preview --prefix note-manager",
+		"start:be": "npm start --prefix backend/backend",
+		"start": "concurrently \"npm run start:fe\" \"npm run start:be\"",
+		"test": "echo \"Error: no test specified\" && exit 1"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://gitlab.dataart.com/dae/react/tklocek-fr_08.git"
+	},
+	"keywords": [
+		"react.js",
+		"tailwind"
+	],
+	"author": "T.Klocek",
+	"license": "ISC",
+	"devDependencies": {
+		"concurrently": "^8.2.2"
+	}
+}
