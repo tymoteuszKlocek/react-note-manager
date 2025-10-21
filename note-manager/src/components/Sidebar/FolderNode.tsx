@@ -54,11 +54,11 @@ const FolderNode: React.FC<{
 	const paddingLeft = depth * 16; // 16px per level
 
 	return (
-		<li>
+		<li className='list-none'>
 			<div
 				className={`cursor-pointer py-2 px-2 rounded transition-colors flex items-center group ${isSelected
-						? 'bg-blue-100 border-l-4 border-blue-500 text-blue-800'
-						: 'hover:bg-gray-200'
+						? 'bg-gray-200 border-l-4 border-blue-500 text-blue-800'
+						: 'hover:bg-gray-400'
 					}`}
 				style={{ paddingLeft: `${paddingLeft + 8}px` }}
 				onClick={handleClick}
@@ -67,14 +67,11 @@ const FolderNode: React.FC<{
 				<div className='flex items-center mr-2'>
 					{hasChildren && (
 						<button
-							className='mr-1 p-0.5 rounded hover:bg-gray-300 transition-colors'
+							className='mr-1 p-0.5 rounded hover:bg-gray-300 bg-gray-100 transition-colors'
 							onClick={(e) => {
 								e.stopPropagation();
 								setIsExpanded(!isExpanded);
 							}}>
-							<span className={`text-xs transition-transform ${isExpanded ? 'rotate-90' : ''}`}>
-								▶
-							</span>
 						</button>
 					)}
 					{isSelected && hasChildren ? (
@@ -84,7 +81,6 @@ const FolderNode: React.FC<{
 					)}
 				</div>
 
-				{/* Folder Name */}
 				<div className='flex-1 min-w-0'>
 					{isEditing ? (
 						<input
@@ -110,7 +106,6 @@ const FolderNode: React.FC<{
 					)}
 				</div>
 
-				{/* File count indicator */}
 				{folder.files && folder.files.length > 0 && (
 					<span className={`text-xs px-2 py-0.5 rounded-full ml-2 ${isSelected
 							? 'bg-blue-200 text-blue-700'

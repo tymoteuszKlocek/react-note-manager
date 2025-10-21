@@ -1,170 +1,239 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import Sidebar from './Sidebar/Sidebar';
 import ContentArea from './ContentArea/ContentArea';
 import Modal from './UI/Modal';
 import Form from './Form';
-import { type FormValues } from './Form';
-
-export type Folder = {
-    id: number;
-    name: string;
-    parentId?: number;
-    files?: File[];
-};
-
-export type File = {
-    id: number;
-    directoryId: number;
-    position: number;
-    title: string;
-    tags: string;
-    description: string;
-};
-
-export type FolderTree = Folder[];
-export type FormType = 'Add-folder' | 'Add-note';
-export const apiUrl = 'http://localhost:3000';
+import { useAppDispatch, useAppSelector } from '../store/hooks';
+import {
+	fetchFolders,
+	addFolder,
+	removeFolder,
+	selectFolder,
+	clearSelectedFolder
+} from '../store/slices/foldersSlice';
+import {
+	addFile,
+	fetchFilesByDirectory
+} from '../store/slices/filesSlice';
+import {
+	openModal,
+	closeModal,
+	addNotification,
+	removeNotification
+} from '../store/slices/uiSlice';
+import type { FormValues } from './Form';
 
 const ManagerPanel: React.FC = () => {
+	const dispatch = useAppDispatch();
 
-    const initialFolderTree: Folder[] = [
-        { id: 1, name: 'Main' },
-        { id: 2, name: 'Corporate', parentId: 1 },
-        { id: 3, name: 'Private', parentId: 1 },
-        { id: 4, name: 'Hobby', parentId: 1 },
-        { id: 5, name: 'Family', parentId: 3 },
-        { id: 6, name: 'Passwords', parentId: 3 },
-        { id: 7, name: 'Photography', parentId: 4 },
-        { id: 8, name: 'Travel Plans', parentId: 4 },
-        { id: 9, name: 'Projects', parentId: 2 },
-        { id: 10, name: 'Reports', parentId: 2 }
-    ];
+	const { folderTree, selectedFolder, loading: foldersLoading } = useAppSelector(state => state.folders);
+	const { loading: filesLoading } = useAppSelector(state => state.files);
+	const { isModalOpen, formType, notifications } = useAppSelector(state => state.ui);
 
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [formType, setFormType] = useState<FormType>('Add-folder');
-    const [folderTree, setFolderTree] = useState<FolderTree>(initialFolderTree);
-    const [selected, setSelected] = useState<Folder | null>(null);
+	// Fetch folders on component mount
+	useEffect(() => {
+		dispatch(fetchFolders());
+	}, [dispatch]);
 
-    const fetchFolders = async () => {
-        try {
-            const resp = await fetch(apiUrl + '/directories');
-            const updatedFolders = await resp.json();
-            setFolderTree(updatedFolders);
-        } catch (err) {
-            console.error('Failed to fetch folders', err);
-        }
+	// Auto-dismiss notifications after 5 seconds
+	// useEffect(() => {
+	// 	if (notifications.length === 0) return;
 
-    }
-    useEffect(() => {
-        fetchFolders();
-    }, [])
+	// 	const timeouts = notifications.map(notification => {
+	// 		const timeElapsed = Date.now() - notification.timestamp;
+	// 		const remainingTime = Math.max(0, 5000 - timeElapsed);
 
-    const handleOpen = (type: FormType) => {
-        setFormType(type);
-        setIsModalOpen(true);
-    };
+	// 		return setTimeout(() => {
+	// 			dispatch(removeNotification(notification.id));
+	// 		}, remainingTime);
+	// 	});
 
-    const handleSubmit = async (data: FormValues) => {
-        const parentId = selected?.id || 1 // Ensure root is 1
-        if (formType === 'Add-folder') {
-            try {
+	// 	return () => {
+	// 		timeouts.forEach(timeout => clearTimeout(timeout));
+	// 	};
+	// }, [notifications, dispatch]);
 
-                const resp = await fetch(apiUrl + '/directories', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        name: data.name,
-                        parentId: parentId
-                    })
-                });
+	const handleOpen = (type: 'Add-folder' | 'Add-note') => {
+		dispatch(openModal(type));
+	};
 
-                if (resp.ok) {
-                    await fetchFolders();
-                    handleSelect(parentId);
-                } else {
-                    console.error('Failed to add folder');
-                }
-            } catch (err) {
-                console.error(err);
-            }
-        } else if (formType === 'Add-note' && selected) {
+	const handleSubmit = async (data: FormValues) => {
+		const parentId = selectedFolder?.id || 1; // Ensure root is 1
 
-            const noteData = {
-                directoryId: parentId,
-                title: data.title,
-                tags: data.tags,
-                description: data.description,
-                position: 0
-            };
+		if (formType === 'Add-folder') {
+			if (!data.name) {
+				dispatch(addNotification({
+					type: 'error',
+					message: 'Folder name is required'
+				}));
+				return;
+			}
 
-            try {
-                const resp = await fetch(apiUrl + '/notices', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(noteData)
-                });
+			try {
+				await dispatch(addFolder({
+					name: data.name,
+					parentId: parentId
+				})).unwrap();
 
-                if (resp.ok) {
-                    await fetchFolders();
-                    handleSelect(parentId);
-                }
+				dispatch(closeModal());
+				dispatch(addNotification({
+					type: 'success',
+					message: 'Folder created successfully'
+				}));
 
-            } catch (err) {
-                console.error(err);
-            }
-        }
+				// Refresh folders and select the parent
+				await dispatch(fetchFolders());
+				dispatch(selectFolder(parentId));
 
-        setIsModalOpen(false);
-    };
+			} catch (error) {
+				dispatch(addNotification({
+					type: 'error',
+					message: 'Failed to create folder'
+				}));
+			}
+		} else if (formType === 'Add-note' && selectedFolder) {
+			if (!data.title) {
+				dispatch(addNotification({
+					type: 'error',
+					message: 'Note title is required'
+				}));
+				return;
+			}
 
-    const handleSelect = (selectedId: number) => {
-        const selectedFolder = findFolderById(selectedId, folderTree);
-        if (selectedFolder) setSelected({...selectedFolder});
-        else setSelected(null);
-    };
+			const noteData = {
+				directoryId: parentId,
+				title: data.title || '',
+				tags: data.tags || '',
+				description: data.description || '',
+				position: 0
+			};
 
-    const findFolderById = (id: number, folderTree: FolderTree): Folder | null => {
-        const folder = folderTree.find(folder => folder.id === id);
-        return folder || null;
-    };
+			try {
+				await dispatch(addFile(noteData)).unwrap();
 
-    const handleRemove = async () => {
-        if (!selected) return;
-        try {
-            const id = selected.id;
-            const resp = await fetch(apiUrl + '/directories/' + id.toString(), {
-                method: 'DELETE'
-            });
+				dispatch(closeModal());
+				dispatch(addNotification({
+					type: 'success',
+					message: 'Note created successfully'
+				}));
 
-            if (resp.ok) {
-                await fetchFolders();
-                setSelected(null);
-            }
-        } catch (err) {
-            console.error('failed in remove ', err);
-        }
-    }
+				// Refresh folders and files
+				await dispatch(fetchFolders());
+				dispatch(selectFolder(parentId));
+				dispatch(fetchFilesByDirectory(parentId));
 
-    return (
-        <div className='flex h-screen w-screen fonts-sans p-5'>
-            <Sidebar
-                folderTree={folderTree}
-                handleOpen={handleOpen}
-                onSelect={handleSelect}
-                onRemove={handleRemove}
-            />
-            <ContentArea files={selected?.files} selected={selected}/>
-            <Modal isOpen={isModalOpen} title={formType} onClose={() => setIsModalOpen(false)}>
-                <Form
-                    formType={formType}
-                    onSubmit={handleSubmit}
-                    selected={selected}
-                />
-            </Modal>
-        </div>
-    );
+			} catch (error) {
+				dispatch(addNotification({
+					type: 'error',
+					message: 'Failed to create note'
+				}));
+			}
+		}
+	};
+
+	const handleSelect = (selectedId: number) => {
+		dispatch(selectFolder(selectedId));
+	};
+
+	const handleRemove = async () => {
+		if (!selectedFolder) return;
+
+		if (selectedFolder.id === 1) {
+			dispatch(addNotification({
+				type: 'error',
+				message: 'Cannot remove root directory'
+			}));
+			return;
+		}
+
+		try {
+			await dispatch(removeFolder(selectedFolder.id)).unwrap();
+
+			dispatch(addNotification({
+				type: 'success',
+				message: 'Folder removed successfully'
+			}));
+
+			// Refresh folders and clear selection
+			await dispatch(fetchFolders());
+			dispatch(clearSelectedFolder());
+
+		} catch (error) {
+			dispatch(addNotification({
+				type: 'error',
+				message: 'Failed to remove folder'
+			}));
+		}
+	};
+
+	const handleCloseModal = () => {
+		dispatch(closeModal());
+	};
+
+	// const handleDismissNotification = (notificationId: string) => {
+	// 	dispatch(removeNotification(notificationId));
+	// };
+
+	return (
+		<div className='flex h-screen w-screen font-sans p-5 relative'>
+			{(foldersLoading || filesLoading) && (
+				<div className='absolute inset-0 bg-black bg-opacity-20 flex items-center justify-center z-50'>
+					<div className='bg-white p-4 rounded-lg shadow-lg flex items-center space-x-3'>
+						<div className='animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500'></div>
+						<span>Loading...</span>
+					</div>
+				</div>
+			)}
+
+			{/* Notifications */}
+			{/* {notifications.length > 0 && (
+				<div className='fixed top-4 right-4 z-50 space-y-2'>
+					{notifications.map(notification => (
+						<div
+							key={notification.id}
+							className={`p-3 rounded-lg shadow-lg max-w-sm ${notification.type === 'success' ? 'bg-green-500 text-white' :
+									notification.type === 'error' ? 'bg-red-500 text-white' :
+										notification.type === 'warning' ? 'bg-yellow-500 text-white' :
+											'bg-blue-500 text-white'
+								}`}
+						>
+							<div className='flex justify-between items-center'>
+								<span className='text-sm'>{notification.message}</span>
+								<button
+									onClick={() => handleDismissNotification(notification.id)}
+									className='ml-2 text-white hover:text-gray-200'
+								>
+									✕
+								</button>
+							</div>
+						</div>
+					))}
+				</div>
+			)} */}
+
+			<Sidebar
+				folderTree={folderTree}
+				handleOpen={handleOpen}
+				onSelect={handleSelect}
+				onRemove={handleRemove}
+				selectedFolder={selectedFolder}
+				loading={foldersLoading}
+			/>
+
+			<ContentArea />
+
+			<Modal
+				isOpen={isModalOpen}
+				title={formType}
+				onClose={handleCloseModal}>
+				<Form
+					formType={formType}
+					onSubmit={handleSubmit}
+					selected={selectedFolder}
+				/>
+			</Modal>
+		</div>
+	);
 };
 
 export default ManagerPanel;

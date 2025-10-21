@@ -1,128 +1,195 @@
+import React, { useEffect } from 'react';
 import SearchBar from './SearchBar';
 import FileGrid from './FileGrid';
 import Modal from '../UI/Modal';
 import Form from '../Form';
-import { useState, useEffect } from 'react';
-import { type FormType } from '../ManagerPanel';
-import { type Folder, type File } from '../ManagerPanel';
-import { apiUrl } from '../ManagerPanel';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import {
+	fetchFilesByDirectory,
+	updateFile,
+	selectFile,
+	clearSelectedFile
+} from '../../store/slices/filesSlice';
+import {
+	openModal,
+	closeModal,
+	addNotification
+} from '../../store/slices/uiSlice';
+import {
+	setQuery,
+	performSearch,
+	clearSearchResults
+} from '../../store/slices/searchSlice';
 import type { FormValues } from '../Form';
+import type { File } from '../../store/types';
 
-type ContentArea = {
-    files: File[] | undefined;
-    selected: Folder | null;
-}
+const ContentArea: React.FC = () => {
+	const dispatch = useAppDispatch();
 
-const ContentArea: React.FC<ContentArea> = ({ selected }) => {
+	const { selectedFolder } = useAppSelector(state => state.folders);
+	const { files, selectedFile, loading: filesLoading } = useAppSelector(state => state.files);
+	const { isModalOpen, formType } = useAppSelector(state => state.ui);
+	const { query, searchResults, isSearching } = useAppSelector(state => state.search);
 
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [formType, setFormType] = useState<FormType>('Add-note');
-    const [notices, setNotices] = useState<File[]>([]);
-    const [filteredNotices, setFilteredNotices] = useState<File[]>([]);
-    const [selectedFile, setSelectedFile] = useState<File>();
-    const fetchNotices = async () => {
-        try {
-            if (!selected) return setNotices([]);
-            const resp = await fetch(apiUrl + '/notices');
-            const updatedNotices = await resp.json();
-            const selectedNotices = updatedNotices
-                .filter((notice: File) => notice.directoryId === selected.id)
-                .sort((a: File, b: File) => a.position - b.position);
+	const displayFiles = query ? searchResults.files : files;
 
-            setNotices(selectedNotices);
-            setFilteredNotices(selectedNotices);
-        } catch (err) {
-            console.error('Failed to fetch notices', err);
-        }
-    };
+	useEffect(() => {
+		if (selectedFolder) {
+			dispatch(fetchFilesByDirectory(selectedFolder.id));
+			dispatch(clearSearchResults());
+		}
+	}, [selectedFolder, dispatch]);
 
-    useEffect(() => {
-        fetchNotices();
-    }, [selected])
+	// Perform search when query changes
+	useEffect(() => {
+		if (query && files.length > 0) {
+			dispatch(performSearch({ folders: [], files }));
+		}
+	}, [query, files, dispatch]);
 
-    const handleEditFile = async (id: number) => {
-        const note = notices.find(notice => notice.id === id);
-        setSelectedFile(note);
-        setIsModalOpen(true);
-        setFormType('Add-note')
-    }
+	const handleEditFile = (id: number) => {
+		const file = files.find(file => file.id === id);
+		if (file) {
+			dispatch(selectFile(id));
+			dispatch(openModal('Add-note'));
+		}
+	};
 
-    const handleSubmit = async (formValues: FormValues) => {
-        try {
-            await fetch(apiUrl + '/notices/' + formValues.id, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(formValues)
-            });
-            setIsModalOpen(false);
-            await fetchNotices();
-        } catch (err) {
-            console.log('error while update of the note')
-        }
-    }
+	const handleSubmit = async (formValues: FormValues) => {
+		if (!formValues.id) return;
 
-    const handleSimpleSearch = (title: string) => {
-        if (!notices) return;
-        const filtered = notices.filter((note: File) => note.title.indexOf(title) >= 0);
-        setFilteredNotices(filtered);
-        console.log('found one', filtered)
-    }
+		try {
+			await dispatch(updateFile({
+				id: formValues.id,
+				title: formValues.title,
+				description: formValues.description,
+				tags: formValues.tags,
+			})).unwrap();
 
-    const handleAdvancedSearch = (title: string) => {
-        if (!notices) return;
-        const filtered = notices.filter((note: File) => note.title.indexOf(title) >= 0 || note.description.indexOf(title) >= 0 || note.tags.indexOf(title) >= 0);
-        setFilteredNotices(filtered);
-    }
+			dispatch(closeModal());
+			dispatch(clearSelectedFile());
+			dispatch(addNotification({
+				type: 'success',
+				message: 'File updated successfully'
+			}));
 
-    const handleReorder = (updatedFiles: File[]) => {
-        console.log('reorder', updatedFiles)
-        setFilteredNotices(updatedFiles);
-        updatedFiles.map(notice => {
-            updateNotice(notice);
-        });
-    };
+			if (selectedFolder) {
+				dispatch(fetchFilesByDirectory(selectedFolder.id));
+			}
+		} catch (error) {
+			dispatch(addNotification({
+				type: 'error',
+				message: 'Failed to update file'
+			}));
+		}
+	};
 
-    const updateNotice = async (notice: File) => {
-        try {
-            await fetch(apiUrl + '/notices/' + notice.id, {
-                method: 'PUT',
-                headers: {
-                    'content-type': 'application/json'
-                },
-                body: JSON.stringify(notice)
-            });
+	const handleSimpleSearch = (searchQuery: string) => {
+		dispatch(setQuery(searchQuery));
+	};
 
-            setFilteredNotices((prev) =>
-                prev.map((file) => (file.id === notice.id ? { ...file, title: notice.title } : file))
-            );
+	const handleAdvancedSearch = (searchQuery: string) => {
+		dispatch(setQuery(searchQuery));
+	};
 
-        } catch (err) {
-            console.log(err);
-        }
-    }
+	const handleReorder = async (updatedFiles: File[]) => {
+		try {
+			// update positions for all files
+			const updatePromises = updatedFiles.map((file, index) =>
+				dispatch(updateFile({
+					id: file.id,
+					position: index
+				})).unwrap()
+			);
 
-    return (
-        <main className='flex-1 p-1 bg-white overflow-y-auto overflow-x-hidden'>
-            <SearchBar
-                onSimpleSearch={handleSimpleSearch}
-                onAdvancedSearch={handleAdvancedSearch}
-                notices={notices}
-            ></SearchBar>
-            <FileGrid
-                files={filteredNotices}
-                onEdit={handleEditFile}
-                onReorder={handleReorder}
-                onRename={updateNotice} />
-            <Modal isOpen={isModalOpen} title={formType} onClose={() => setIsModalOpen(false)}>
-                <Form formType={formType}
-                    onSubmit={(formValues) => handleSubmit(formValues)}
-                    file={selectedFile}
-                    selected={selected}></Form>
-            </Modal>
-        </main>
-    )
-}
+			await Promise.all(updatePromises);
+
+			dispatch(addNotification({
+				type: 'success',
+				message: 'Files reordered successfully'
+			}));
+
+			// refetch files to get updated order
+			if (selectedFolder) {
+				dispatch(fetchFilesByDirectory(selectedFolder.id));
+			}
+		} catch (error) {
+			dispatch(addNotification({
+				type: 'error',
+				message: 'Failed to reorder files'
+			}));
+		}
+	};
+
+	const handleRename = async (file: File) => {
+		try {
+			await dispatch(updateFile({
+				id: file.id,
+				title: file.title
+			})).unwrap();
+
+			dispatch(addNotification({
+				type: 'success',
+				message: 'File renamed successfully'
+			}));
+		} catch (error) {
+			dispatch(addNotification({
+				type: 'error',
+				message: 'Failed to rename file'
+			}));
+		}
+	};
+
+	const handleCloseModal = () => {
+		dispatch(closeModal());
+		dispatch(clearSelectedFile());
+	};
+
+	if (!selectedFolder) {
+		return (
+			<main className='flex-1 p-4 bg-white overflow-y-auto overflow-x-hidden flex items-center justify-center'>
+				<div className='text-gray-500 text-lg'>
+					Select a folder to view its contents
+				</div>
+			</main>
+		);
+	}
+
+	return (
+		<main className='flex-1 p-1 bg-sky-100 overflow-y-auto overflow-x-hidden'>
+			<SearchBar
+				onSimpleSearch={handleSimpleSearch}
+				onAdvancedSearch={handleAdvancedSearch}
+				notices={files}
+			/>
+
+			{filesLoading || isSearching ? (
+				<div className='flex items-center justify-center p-8'>
+					<div className='text-gray-500'>Loading files...</div>
+				</div>
+			) : (
+				<FileGrid
+					files={displayFiles}
+					onEdit={handleEditFile}
+					onReorder={handleReorder}
+					onRename={handleRename}
+				/>
+			)}
+
+			<Modal
+				isOpen={isModalOpen}
+				title={formType}
+				onClose={handleCloseModal}
+			>
+				<Form
+					formType={formType}
+					onSubmit={handleSubmit}
+					file={selectedFile}
+					selected={selectedFolder}
+				/>
+			</Modal>
+		</main>
+	);
+};
 
 export default ContentArea;
