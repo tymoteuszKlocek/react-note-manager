@@ -1,2 +1,2 @@
 # react-note-manager
-This is react app with redux and tailwind
+This is react app with Type Script, Redux and Tailwind.
